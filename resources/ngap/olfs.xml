@@ -79,13 +79,28 @@ ENVIRONMENTS. THE DEPLOYED VERSION MAY DIFFER FROM THIS STAND-IN
         <NodeCache maxEntries="20000" refreshInterval="600"/>
 
         <!--
+        SiteMapCache element:
         Sets the location and life span of the SiteMap response cache.
-        The optional "cacheFile" attribute may be used to identify
-        a particular location for the SiteMap cache file.
-        The refreshInterval is expressed in seconds, and is the time that a
-        SiteMap is held before the system generates a new one.
+        The attributes are:
+        cacheFile - This optional attribute may be used to identify
+                     a particular location for the SiteMap cache file.
+
+        refreshInterval - Expressed in seconds, configures the time that
+                     site map is kept in the cache before the system
+                     generates a new one. A value of zero (0) will
+                     configure the cache to never expire.
+
+        justRobots - Set this to true to disable SiteMap generation and reading.
+                     Only the base robots file will be returned.
+
+        robotsBaseFile - The "basic" robots.text file for this deployment.
+                     The siteMap, if enabled, will be added to it.
         -->
-        <SiteMapCache refreshInterval="600" />
+        <SiteMapCache
+                robotsBaseFile="/usr/share/tomcat/webapps/ROOT/WEB-INF/conf/robots.base"
+                justRobots="true"
+                refreshInterval="0"
+        />
 
     </BESManager>
 

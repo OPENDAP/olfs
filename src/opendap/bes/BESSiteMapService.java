@@ -35,7 +35,6 @@ public class BESSiteMapService extends HttpServlet {
      *
      * @serial
      */
-    private static final AtomicInteger REQ_NUMBER = new AtomicInteger(0);
     private static final Logger LOG = LoggerFactory.getLogger(BESSiteMapService.class);
 
     private static final ReentrantLock INIT_LOCK = new ReentrantLock();
@@ -190,12 +189,15 @@ public class BESSiteMapService extends HttpServlet {
                 DataOutputStream dos = new DataOutputStream(response.getOutputStream());
                 PrintStream sos = new PrintStream(dos);
 
+
                 BesSiteMap besSiteMap = new BesSiteMap(dapService);
+                long mapSize = besSiteMap.loadSiteMap();
+                LOG.info("SiteMap size is {} bytes.",mapSize);
 
                 if (relativeUrl.equals("/")) {
                     LOG.debug("Just the service endpoint. {}",request.getRequestURI());
                     response.setContentType("text/plain");
-                    sos.println(besSiteMap.getSiteMapEntryForRobotsDotText(siteMapServicePrefix));
+                    sos.println(besSiteMap.getRobotsWithSiteMapEntries(siteMapServicePrefix));
                 }
                 else {
                     // If we are here then the request should be asking for a siteMap sub file.

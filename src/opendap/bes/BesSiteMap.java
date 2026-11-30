@@ -30,6 +30,7 @@ public class BesSiteMap {
     public static final String REFRESH_INTERVAL_ATTRIBUTE_NAME = "refreshInterval";
     public static final String CACHE_FILE_ATTRIBUTE_NAME = "cacheFile";
     public static final String ROBOTS_BASE_ATTRIBUTE_NAME = "robotsBaseFile";
+    public static final String JUST_ROBOTS_ATTRIBUTE_NAME = "justRobots";
 
     private static final ReentrantReadWriteLock cacheLock = new ReentrantReadWriteLock();
     private static final AtomicBoolean ENABLED = new AtomicBoolean(false);
@@ -39,8 +40,6 @@ public class BesSiteMap {
 
     public static final long SITE_MAP_FILE_MAX_ENTRIES = 49500;  // Fifty Thousand entries per file is the specification max
     public static final long SITE_MAP_FILE_MAX_BYTES = 50000000; // 50MB per file is the specification max
-    //public static final long SITE_MAP_FILE_MAX_ENTRIES = 100;
-    //public static final long SITE_MAP_FILE_MAX_BYTES = 500;
 
     public static final String  DEFAULT_CACHE_FILE = "/etc/olfs/cache/SiteMap.cache"; // this is a punt
     private static String SiteMapCacheFileName = DEFAULT_CACHE_FILE;
@@ -48,21 +47,23 @@ public class BesSiteMap {
     public static final String  DEFAULT_ROBOTS_BASE_FILE = "/etc/olfs/robots.base"; // this is a punt
     private static String RobotsBaseText = "";
 
+    public static final boolean  DEFAULT_JUST_ROBOTS = false; // this is a punt
+    private static boolean JustRobots = DEFAULT_JUST_ROBOTS;
+
 
     public static final long DEFAULT_CACHE_REFRESH_INTERVAL = 600; // Ten minutes worth of seconds.
-    private static AtomicLong cacheRefreshInterval_ms = new AtomicLong(DEFAULT_CACHE_REFRESH_INTERVAL * 1000);
+    private static final AtomicLong cacheRefreshInterval_ms = new AtomicLong(DEFAULT_CACHE_REFRESH_INTERVAL * 1000);
 
-    private Logger log;
-    private TreeSet<String> siteMap;
+    private final Logger log;
+    private final TreeSet<String> siteMap;
     private int siteMapFileCount;
-    private String dapServicePrefix;
-    private long siteMapCharCount;
-    private Date creation;
+    private final String dapServicePrefix;
+    private final Date creation;
 
 
     /**
      *
-     * @param dapServicePrefix
+     * @param dapServicePrefix The path prefix of the DAP service on this deployment.
      * @throws BESError
      * @throws BadConfigurationException
      * @throws PPTException
@@ -77,7 +78,6 @@ public class BesSiteMap {
         siteMap = new TreeSet<>();
         siteMapFileCount = 1;
         this.dapServicePrefix = dapServicePrefix;
-        siteMapCharCount = getSiteMap();
         creation = new Date();
     }
 
@@ -101,12 +101,12 @@ public class BesSiteMap {
         if(refreshIntervalString!= null) {
             try {
                 refreshIntervalSeconds = Long.parseLong(refreshIntervalString);
-                if (refreshIntervalSeconds <= 0) {
+                if (refreshIntervalSeconds < 0) {
                     refreshIntervalSeconds = DEFAULT_CACHE_REFRESH_INTERVAL;
                     String msg = "Failed to parse value of " +
                             SITE_MAP_CACHE_ELEMENT_NAME + "@" +
                             REFRESH_INTERVAL_ATTRIBUTE_NAME + "! " +
-                            "Value must be an integer > 0. Using default value: " +
+                            "Value must be an integer >= 0. Using default value: " +
                             refreshIntervalSeconds;
                     LOG.error(msg);
                 }
@@ -131,6 +131,11 @@ public class BesSiteMap {
             rbFileName = robotsBaseAttrValue;
         }
 
+        String justRobotsAttributeValue = config.getAttributeValue(JUST_ROBOTS_ATTRIBUTE_NAME);
+        if(justRobotsAttributeValue!=null){
+            JustRobots = justRobotsAttributeValue.equalsIgnoreCase("true");
+        }
+
         init(rbFileName, cacheFileName, refreshIntervalSeconds);
     }
 
@@ -142,7 +147,7 @@ public class BesSiteMap {
      * @param refreshIntervalSeconds The time that a site map is considered
      *                               valid, after which it must be refreshed.
      */
-    public static void init(String robotsBaseFilename, String cacheFileName, long refreshIntervalSeconds)
+    private static void init(String robotsBaseFilename, String cacheFileName, long refreshIntervalSeconds)
             throws BadConfigurationException {
         cacheLock.writeLock().lock();
         try {
@@ -194,18 +199,27 @@ public class BesSiteMap {
         boolean expired;
         String msg;
         if(cacheFile.exists()) {
-            long cacheLMT_ms = cacheFile.lastModified();
-            long now_ms = new Date().getTime();
-            long cacheAge_ms = now_ms - cacheLMT_ms;
-            expired =  cacheAge_ms > cacheRefreshInterval_ms.get();
-            msg = "SiteMap Cache is "+(expired?"EXPIRED":"READY")+
-                    ". (cacheAge: "+cacheAge_ms+" ms "+ " refreshInterval: "+
-                    cacheRefreshInterval_ms.get()+" ms)";
+            if(cacheRefreshInterval_ms.get() <= 0){
+                // We don't ever update the cache when refresh interval is zero or less.
+                msg = "SitMap cache will not expire. Refresh interval is " +
+                        cacheRefreshInterval_ms.get() + "ms";
+                expired = false;
+            }
+            else {
+                long cacheLMT_ms = cacheFile.lastModified();
+                long now_ms = new Date().getTime();
+                long cacheAge_ms = now_ms - cacheLMT_ms;
+
+                expired = cacheAge_ms > cacheRefreshInterval_ms.get();
+                msg = "SiteMap Cache is " + (expired ? "EXPIRED" : "READY") +
+                        ". (cacheAge: " + cacheAge_ms + " ms " + " refreshInterval: " +
+                        cacheRefreshInterval_ms.get() + " ms)";
+            }
         }
         else {
+            // No cache file? Then it's definitely expired!
             expired = true;
-            msg = "SiteMap Cache is EXPIRED. (No Cache File Found: "+
-                    SiteMapCacheFileName+")";
+            msg = "SiteMap Cache is EXPIRED. (No Cache File Found: " + SiteMapCacheFileName + ")";
         }
         log.debug(msg);
         return expired;
@@ -221,7 +235,7 @@ public class BesSiteMap {
      * @throws PPTException
      * @throws IOException
      */
-    private long getSiteMap() throws BESError, BadConfigurationException, PPTException, IOException {
+    public long loadSiteMap() throws BESError, BadConfigurationException, PPTException, IOException {
 
         File smcFile = new File(SiteMapCacheFileName);
 
@@ -250,15 +264,20 @@ public class BesSiteMap {
         }
 
         try {
-            log.debug("Ingesting SiteMap file: {}", smcFile.getAbsolutePath());
-            try (FileInputStream smcIs = new FileInputStream(smcFile)) {
-                return ingestSiteMap(smcIs);
+            if(JustRobots) {
+                log.debug("Will not ingest SiteMap file: {} JustRobots: {}", smcFile.getAbsolutePath(),JustRobots);
+                return RobotsBaseText.length();
+            }
+            else {
+                log.debug("Ingesting SiteMap file: {}", smcFile.getAbsolutePath());
+                try (FileInputStream smcIs = new FileInputStream(smcFile)) {
+                    return ingestSiteMap(smcIs);
+                }
             }
         }
         finally {
             cacheLock.readLock().unlock();
         }
-
     }
 
     /**
@@ -394,15 +413,19 @@ public class BesSiteMap {
      * Sends the top level site map. If the siteMap fits in a single file then the siteMap is sent in total. If the site
      * map requires multiple files then the list of site map files is sent.
      *
-     * @param siteMapServicePrefix
-     * @throws IOException
+     * @param siteMapServicePrefix Where to find the siteMap service in the url path.
      */
-    public String getSiteMapEntryForRobotsDotText(String siteMapServicePrefix ) throws IOException {
+    public String getRobotsWithSiteMapEntries(String siteMapServicePrefix ) {
 
         StringBuilder sb = new StringBuilder(RobotsBaseText);
-        log.debug("Building siteMap files index response.");
-        for(long i = 0; i < siteMapFileCount; i++){
-            sb.append("Sitemap: ").append(siteMapServicePrefix).append("/").append(PseudoFileOpener).append(Long.toString(i)).append(PseudoFileCloser).append("\n");
+        if(JustRobots){
+            log.debug("Skipping siteMap files index. JustRobots: {}",JustRobots);
+        }
+        else {
+            log.debug("Building siteMap files index response. JustRobots: {}",JustRobots);
+            for (long i = 0; i < siteMapFileCount; i++) {
+                sb.append("Sitemap: ").append(siteMapServicePrefix).append("/").append(PseudoFileOpener).append(i).append(PseudoFileCloser).append("\n");
+            }
         }
         log.debug("siteMap files response content:\n{}",sb.toString());
         return sb.toString();
@@ -444,7 +467,7 @@ public class BesSiteMap {
         // Did the parse effort succeed?
         if(targetFileIndex <0 || targetFileIndex >= siteMapFileCount) {
             // If the parse effort failed we just return the top level file index.
-            ps.println(getSiteMapEntryForRobotsDotText(siteMapServicePrefix));
+            ps.println(getRobotsWithSiteMapEntries(siteMapServicePrefix));
             return;
         }
 
