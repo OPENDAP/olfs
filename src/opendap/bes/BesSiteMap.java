@@ -64,13 +64,10 @@ public class BesSiteMap {
     /**
      *
      * @param dapServicePrefix The path prefix of the DAP service on this deployment.
-     * @throws BESError
      * @throws BadConfigurationException
-     * @throws PPTException
-     * @throws IOException
      */
     public BesSiteMap(String dapServicePrefix)
-            throws BESError, BadConfigurationException, PPTException, IOException {
+            throws BadConfigurationException {
         if(!ENABLED.get()){
             throw new BadConfigurationException("BESSiteMap has not been initialized.");
         }
@@ -439,12 +436,11 @@ public class BesSiteMap {
      *   If not then we return the top level site map response...
      *   We look at the total number of siteMapfiles in this siteMap (computed)
      *    and then form the ith file based on their URL path.
-     * @param siteMapServicePrefix
-     * @param ps
-     * @param pseudoFilename
-     * @throws IOException
+     * @param siteMapServicePrefix The URL path prefix for the SiteMap service
+     * @param ps The PrintStream to which to write the results.
+     * @param pseudoFilename The name of teh pseudo sit map file being requested
      */
-    public void send_pseudoSiteMapFile(String siteMapServicePrefix , PrintStream ps, String pseudoFilename ) throws IOException  {
+    public void send_pseudoSiteMapFile(String siteMapServicePrefix , PrintStream ps, String pseudoFilename )  {
 
         // We try to "parse" the request URL to see if it's a site map sub file.
         int indx = pseudoFilename.indexOf(PseudoFileOpener);
