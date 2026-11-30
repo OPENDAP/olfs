@@ -61,4 +61,4 @@
     }
     response.setContentType("text/plain");
 %>
-<%=besSiteMap.getSiteMapEntryForRobotsDotText(siteMapServicePrefix)%>
+<%=besSiteMap.getRobotsWithSiteMapEntries(siteMapServicePrefix)%>
