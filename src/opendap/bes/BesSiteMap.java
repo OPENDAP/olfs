@@ -26,11 +26,7 @@ public class BesSiteMap {
     private static final Logger LOG = LoggerFactory.getLogger(BesSiteMap.class);
 
     public static final String SITE_MAP_CACHE_ELEMENT_NAME = "SiteMapCache";
-
     public static final String REFRESH_INTERVAL_ATTRIBUTE_NAME = "refreshInterval";
-    public static final String CACHE_FILE_ATTRIBUTE_NAME = "cacheFile";
-    public static final String ROBOTS_BASE_ATTRIBUTE_NAME = "robotsBaseFile";
-    public static final String JUST_ROBOTS_ATTRIBUTE_NAME = "justRobots";
 
     private static final ReentrantReadWriteLock cacheLock = new ReentrantReadWriteLock();
     private static final AtomicBoolean ENABLED = new AtomicBoolean(false);
@@ -41,13 +37,16 @@ public class BesSiteMap {
     public static final long SITE_MAP_FILE_MAX_ENTRIES = 49500;  // Fifty Thousand entries per file is the specification max
     public static final long SITE_MAP_FILE_MAX_BYTES = 50000000; // 50MB per file is the specification max
 
-    public static final String  DEFAULT_CACHE_FILE = "/etc/olfs/cache/SiteMap.cache"; // this is a punt
+    public static final String CACHE_FILE_ATTRIBUTE_NAME = "cacheFile";
+    public static final String DEFAULT_CACHE_FILE = "/etc/olfs/cache/SiteMap.cache"; // this is a punt
     private static String SiteMapCacheFileName = DEFAULT_CACHE_FILE;
 
-    public static final String  DEFAULT_ROBOTS_BASE_FILE = "/etc/olfs/robots.base"; // this is a punt
+    public static final String ROBOTS_BASE_ATTRIBUTE_NAME = "robotsBaseFile";
+    public static final String DEFAULT_ROBOTS_BASE_FILE = "/etc/olfs/robots.base"; // this is a punt
     private static String RobotsBaseText = "";
 
-    public static final boolean  DEFAULT_JUST_ROBOTS = false; // this is a punt
+    public static final String JUST_ROBOTS_ATTRIBUTE_NAME = "justRobots";
+    public static final boolean DEFAULT_JUST_ROBOTS = false; // this is a punt
     private static boolean JustRobots = DEFAULT_JUST_ROBOTS;
 
 
@@ -79,8 +78,8 @@ public class BesSiteMap {
     }
 
     /**
-     * Initialize the Node Cache using an XML Element.
-     * @param config The "NodeCache" configuration element
+     * Initialize the SiteMapCache using an XML Element.
+     * @param config The "SiteMapCache" configuration element
      * @throws BadConfigurationException When the configuration is broken.
      */
     public static void init(Element config)
@@ -102,7 +101,7 @@ public class BesSiteMap {
                     refreshIntervalSeconds = DEFAULT_CACHE_REFRESH_INTERVAL;
                     String msg = "Failed to parse value of " +
                             SITE_MAP_CACHE_ELEMENT_NAME + "@" +
-                            REFRESH_INTERVAL_ATTRIBUTE_NAME + "! " +
+                            REFRESH_INTERVAL_ATTRIBUTE_NAME + " " +
                             "Value must be an integer >= 0. Using default value: " +
                             refreshIntervalSeconds;
                     LOG.error(msg);
@@ -110,7 +109,7 @@ public class BesSiteMap {
             } catch (NumberFormatException nfe) {
                 String errMsg = "Failed to parse value of " +
                         SITE_MAP_CACHE_ELEMENT_NAME + "@" +
-                        REFRESH_INTERVAL_ATTRIBUTE_NAME + "! Value must be an integer." +
+                        REFRESH_INTERVAL_ATTRIBUTE_NAME + " Value must be an integer." +
                         " Using default value: " + refreshIntervalSeconds;
                 LOG.error(errMsg);
             }
