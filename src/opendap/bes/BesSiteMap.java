@@ -201,7 +201,7 @@ public class BesSiteMap {
         if(cacheFile.exists()) {
             if(cacheRefreshInterval_ms.get() <= 0){
                 // We don't ever update the cache when refresh interval is zero or less.
-                msg = "SitMap cache will not expire. Refresh interval is " +
+                msg = "SiteMap cache is static. Refresh interval is " +
                         cacheRefreshInterval_ms.get() + "ms";
                 expired = false;
             }

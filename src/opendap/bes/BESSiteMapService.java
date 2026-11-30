@@ -189,7 +189,6 @@ public class BESSiteMapService extends HttpServlet {
                 DataOutputStream dos = new DataOutputStream(response.getOutputStream());
                 PrintStream sos = new PrintStream(dos);
 
-
                 BesSiteMap besSiteMap = new BesSiteMap(dapService);
                 long mapSize = besSiteMap.loadSiteMap();
                 LOG.info("SiteMap size is {} bytes.",mapSize);
