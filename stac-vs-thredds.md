@@ -507,7 +507,8 @@ built from what Hyrax has today.
 ## 8. Open questions
 
 1. Which BES nodes become Collections and which become plain Catalogs? Should it
-   be automatic (homogeneous leaves), configured, or both?
+   be automatic (homogeneous leaves), configured, or both? (A proposed design is
+   in Section 8.1. It is not yet decided.)
 2. Is per-granule DMR extraction affordable for the deployments you care about?
    Should the BES grow a dedicated "STAC summary" command?
 3. Which asset should be the "primary" `data` asset: the DAP4 endpoint or the
@@ -518,6 +519,140 @@ built from what Hyrax has today.
 6. For NGAP, should Hyrax emit STAC at all, or focus on enriching CMR-STAC?
 7. Should STAC eventually replace the HTML `contents.html` navigation, using
    STAC Browser as the UI?
+
+### 8.1 Proposed design for question 1: Collections, Catalogs and nested trees
+
+*Status: proposal for discussion. Question 1 stays open.*
+
+**Goal:** A directory of homogeneous data files should be a Collection. That
+should also work for trees that hold only directories for several levels before
+the data files appear, such as `/<year>/<month>/<file>`. In those trees, the
+path below the Collection root should identify the file.
+
+#### Nested trees in STAC
+
+STAC supports this layout. A Collection can contain child Catalogs, which can
+contain more Catalogs, down to the Items. The STAC best-practices docs suggest
+sub-catalogs for date-partitioned archives. For example:
+
+```
+/data/sst/              ← Collection "sst-daily"
+  2026/                 ← Catalog (child of the Collection)
+    01/                 ← Catalog
+      sst_20260101.nc   ← Item
+```
+
+- **`/data/sst/`** becomes the Collection. It holds the extent, license,
+  `item_assets` and `summaries`.
+- **The year and month directories** become plain Catalogs, used only for
+  navigation through `child` links.
+- **Each Item** has `"collection": "sst-daily"` and a `collection` link that
+  points up past the Catalogs to `/data/sst/`. Its `parent` link points to the
+  month Catalog. STAC lets these two differ.
+- **The STAC API endpoint `/collections/sst-daily/items`** flattens the whole
+  subtree into one paged list, so API clients never see the year and month
+  levels. Static crawlers and STAC Browser walk the tree instead. Building that
+  list means walking every directory under the Collection root with `showNode`,
+  so the flattened listing needs the same caching as Section 4.2.
+
+#### Item ids
+
+The Item id is the file's path relative to the Collection root, e.g.
+`2026/01/sst_20260101.nc`. That makes `/<year>/<month>/<file>` the file's
+identity, and ids stay unique even when file names repeat across months. STAC
+only requires ids to be unique within a Collection.
+
+- Slashes in ids are legal but have to be percent-encoded in API URLs:
+  `/collections/sst-daily/items/2026%2F01%2Fsst_20260101.nc`. That's ugly but
+  standard, and pystac-client handles it.
+- Static-style URLs (`…/2026/01/sst_20260101.nc.stac.json`) follow the BES
+  path, so they stay readable.
+
+#### The path can supply the time
+
+This layout also helps with the required `datetime` (Section 4.2). A path
+pattern can supply the time without opening the file:
+
+```
+(?<year>\d{4})/(?<month>\d{2})/sst_(?<ymd>\d{8})\.nc  →  datetime = ymd
+```
+
+If the file name has no date, the year and month groups can still give
+`start_datetime`/`end_datetime` for the whole month.
+
+#### Why automatic detection isn't enough
+
+`showNode` lists one directory at a time. When Hyrax looks at `/data/sst/`, it
+sees only directories (`2025/`, `2026/`). It can't tell that they lead to
+homogeneous files without walking the whole subtree. A cheap automatic rule
+therefore only works at the leaf level: "a directory whose children are all
+data files with the same suffix is a Collection."
+
+On the tree above, that rule makes every month directory its own Collection,
+which means hundreds of tiny Collections for one product. Nested trees
+therefore need explicit configuration that can override the automatic rule.
+
+#### Override configuration
+
+Configuration is keyed by BES path prefix, inside the proposed `StacService`
+element in `olfs.xml` (Section 6). It works like `InheritedMetadataManager` does
+for THREDDS today. A sketch:
+
+```xml
+<StacService enabled="true">
+  <!-- Fallback rule for anything the config doesn't name: "leaf" or "off" -->
+  <AutoCollections mode="leaf"/>
+
+  <Collection path="/data/sst" id="sst-daily">
+    <title>Daily SST</title>
+    <license>CC-BY-4.0</license>
+    <provider name="..." roles="producer,host"/>
+    <!-- Which files are Items; path is relative to the Collection root -->
+    <itemPattern>(?&lt;year&gt;\d{4})/(?&lt;month&gt;\d{2})/sst_(?&lt;ymd&gt;\d{8})\.nc</itemPattern>
+    <datetime group="ymd" format="yyyyMMdd"/>
+    <!-- Optional; otherwise computed from the Items and cached -->
+    <spatialExtent bbox="-180,-90,180,90"/>
+  </Collection>
+
+  <Catalog path="/data/misc"/>      <!-- force a plain Catalog: no auto-promotion -->
+  <Exclude path="/data/scratch"/>   <!-- leave this subtree out of STAC -->
+</StacService>
+```
+
+Resolution rules:
+
+1. **An explicit rule wins.** For any node, the nearest ancestor with a
+   `Collection`, `Catalog` or `Exclude` rule decides what it is.
+2. **Below a configured Collection, automatic detection is off.** Subdirectories
+   become Catalogs and matching files become Items of that Collection. That
+   stops the per-month Collections described above.
+3. **Files that don't match `itemPattern`** (READMEs, stray files) are left out
+   of the Collection, or listed as Collection-level assets.
+4. **Outside any configured subtree**, the `AutoCollections` mode applies. Plain
+   directories with mixed or no data become Catalogs.
+5. **Nested `Collection` rules are allowed.** STAC permits a Collection inside a
+   Collection. Each Item belongs to its nearest Collection.
+
+#### Possible additions
+
+- **A sidecar file** (e.g. `stac-collection.json` in the data directory) as an
+  alternative to `olfs.xml`. Data managers could then define Collections without
+  touching server config. The cost is a BES round trip to read the file, and it
+  has to be hidden from normal listings.
+- **A "suggest" tool:** a one-time offline walk of the BES tree that finds
+  subtrees with homogeneous leaves and writes out draft `<Collection>` entries.
+  That gives most of the benefit of automatic detection without paying for
+  subtree walks on each request.
+
+#### Still to decide
+
+- What counts as "homogeneous": same file suffix, same BES handler, or something
+  else. `showNode` may not give enough to tell.
+- Whether `itemPattern` is required for a configured Collection, or defaults to
+  "every data file in the subtree."
+- Whether to support the sidecar file, `olfs.xml` rules, or both.
+- How a Collection id is chosen when automatic detection creates one (e.g. from
+  the BES path).
 
 ---
 
