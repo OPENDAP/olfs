@@ -510,7 +510,8 @@ built from what Hyrax has today.
    be automatic (homogeneous leaves), configured, or both? (A proposed design is
    in Section 8.1. It is not yet decided.)
 2. Is per-granule DMR extraction affordable for the deployments you care about?
-   Should the BES grow a dedicated "STAC summary" command?
+   Should the BES grow a dedicated "STAC summary" command? (A proposed design is
+   in Section 8.2. It is not yet decided.)
 3. Which asset should be the "primary" `data` asset: the DAP4 endpoint or the
    source file? This depends on whether `AllowDirectDataSourceAccess` is
    commonly enabled.
@@ -653,6 +654,129 @@ Resolution rules:
 - Whether to support the sidecar file, `olfs.xml` rules, or both.
 - How a Collection id is chosen when automatic detection creates one (e.g. from
   the BES path).
+
+### 8.2 Proposed design for question 2: per-granule metadata extraction
+
+*Status: proposal for discussion. Question 2 stays open.*
+
+**Summary:** Extracting metadata from each granule's DMR is affordable only as a
+background job with a cache. It's too slow to do while serving a catalog
+request. A dedicated BES summary command is the better long-term interface. The
+OLFS can prototype the same idea first by parsing DMRs.
+
+#### What extraction costs
+
+A DMR request means the BES opens the file with its format handler and builds
+the full metadata response. Rough costs per granule (estimates, not
+measurements):
+
+| Source | Typical cost |
+|---|---|
+| NetCDF-4 / HDF5 on local disk, modest variable count | tens to a few hundred ms |
+| Large HDF5 / HDF-EOS with hundreds of variables | can reach seconds |
+| DMR++ (no data-file I/O, just read the sidecar) | ~tens of ms |
+| BES metadata store hit (cached DMR) | a few ms |
+
+At 100 ms per granule, a 10,000-file directory takes about 17 minutes serially.
+A million granules takes more than a day. So:
+
+- **Doing it inline on a catalog request isn't possible** for any directory with
+  more than a handful of files.
+- **A one-time harvest is affordable.** After that, a granule is only re-read
+  when its `lastModified` changes. Most archives add files at the edges and
+  rarely change old ones, so steady-state cost is small.
+- The real question for each deployment is how long the first harvest takes and
+  where it runs, not the cost per request.
+
+#### Why the DMR alone isn't the right interface
+
+1. **Too much data for what's needed.** A STAC Item needs about a dozen values:
+   bbox, time range, and maybe variable names, dimensions and units. A DMR can
+   be megabytes for a granule with many variables. Sending it over PPT and
+   parsing it in Java just to read a few attributes is wasteful at harvest
+   scale.
+2. **The attributes are often missing.** ACDD attributes (`geospatial_lat_min`,
+   `time_coverage_start`, …) are common but not universal. When they're
+   missing, the fallback is reading coordinate variables, which is a *data*
+   request, not a metadata one. Then the time axis has to be decoded with its CF
+   `units` and calendar. That logic belongs next to the data, in C++, where the
+   handlers already know the format.
+3. **Some formats need format-specific knowledge.** For HDF4/HDF-EOS swaths, the
+   handler knows the geolocation fields. A generic DMR parser in the OLFS
+   doesn't.
+
+There is a precedent for the attribute-only approach:
+`resources/hyrax/nciso/xsl/ddx2iso.xsl` already pulls ACDD geospatial and time
+attributes out of the DDX for ncISO. That approach works when the attributes
+exist and has no fallback when they don't.
+
+#### A proposed BES command
+
+A new BES response (something like `get stac_summary` or `show
+spatiotemporal`) would return a compact XML or JSON document per granule:
+
+- **bbox** (and optionally a simple polygon), CRS if known
+- **time range** as ISO 8601 start/end, already decoded from CF units
+- **variables**: name, dimensions, units, long_name (for `cube:variables`)
+- **dimensions**: name, size, extent (for `cube:dimensions`)
+- **provenance for each value**: `acdd`, `coords`, `handler`, or `none`, so the
+  OLFS and an administrator can tell good values from missing ones
+
+Design points:
+
+- **Fallback order in the BES:** ACDD attributes first, then 1-D coordinate
+  variables, then a handler-specific hook, then "none". Handlers can override
+  the generic code where they know more.
+- **Batch form:** a version that takes a directory and returns summaries for all
+  its data children. That cuts harvest round trips by orders of magnitude.
+- **Reuse the BES metadata store** so repeated harvests hit the cache.
+- **Produce it when DMR++ is built:** `build_dmrpp` already reads every granule
+  once. It could compute the summary at the same time and store it in or beside
+  the DMR++. In cloud deployments, the harvest would then be nearly free.
+- **Other users:** the JSON-LD on Data Request Form pages and the site map could
+  use the same summary. That spreads the cost of building it.
+
+#### Where the harvest runs (OLFS side)
+
+- **Lazy fill:** a catalog request for an Item with no cached summary uses the
+  file-name rules from Section 8.1 for `datetime` and leaves `geometry` null. It
+  also queues a background fetch. Later requests get the full Item. The response
+  is always valid STAC, just less complete at first.
+- **Background crawler:** walk the tree on a schedule, the same way site map
+  generation does, and keep the cache warm.
+- **Offline tool:** a command-line harvest that admins run once on a large
+  archive before turning STAC on.
+
+#### Proposed two-step plan
+
+1. **Prototype in the OLFS (no BES release needed):** fetch the DMR and pull ACDD
+   attributes, using the `ddx2iso.xsl` logic as a guide. Add the persistent
+   cache and lazy fill. This measures real harvest times on real archives and
+   shows how often the attributes are missing.
+2. **Add the BES command** if the prototype shows missing attributes or harvest
+   cost is a real problem. Some archives probably will.
+
+#### Still to decide
+
+The decision depends on which deployments matter most. For each one, find out:
+
+- granule count
+- whether DMR++ files exist
+- whether ACDD attributes are reliably present
+
+For example:
+
+- An NGAP deployment with DMR++ everywhere is cheap to harvest, but it may lean
+  on CMR-STAC anyway (open question 6).
+- A large on-premises archive of HDF-EOS swaths is the expensive case, and it's
+  where the BES command pays off.
+
+Also open:
+
+- Whether the lazy-fill Item (null geometry) is acceptable to clients, or
+  whether Items should be withheld until their summary exists.
+- Where the persistent cache lives (local disk, Redis, or alongside the BES
+  metadata store).
 
 ---
 
