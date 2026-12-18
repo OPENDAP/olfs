@@ -165,7 +165,6 @@ public class NgapDapDispatcher extends BesDapDispatcher {
                     log.info("Sending NGAP Response");
                     if (!super.requestDispatch(request, response, true)) {
                         if (!response.isCommitted()) {
-                            //String s = Util.dropSuffixFrom(relativeURL, Pattern.compile(NgapBesApi.MATCH_LAST_DOT_SUFFIX_REGEX_STRING));
                             throw new opendap.http.error.NotFound("Failed to locate '" + relativeURL + "'");
                         } else {
                             isMyRequest = false;
