@@ -168,8 +168,8 @@ public class NgapDapDispatcher extends BesDapDispatcher {
                     if (!super.requestDispatch(request, response, true)) {
                         if (!response.isCommitted()) {
                             String s = Util.dropSuffixFrom(relativeURL, Pattern.compile(NgapBesApi.MATCH_LAST_DOT_SUFFIX_REGEX_STRING));
-                            throw new opendap.http.error.BadRequest("The requested DAP response suffix of '" +
-                                    relativeURL.substring(s.length()) + "' is not recognized by this server.");
+                            throw new opendap.http.error.NotFound("Failed to locate '" +
+                                    relativeURL.substring(s.length()) + "'");
                         } else {
                             isMyRequest = false;
                             log.error("The response was committed prior to encountering a problem. Unable to send a 404 error. Giving up...");
