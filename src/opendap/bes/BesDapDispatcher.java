@@ -499,6 +499,15 @@ public class BesDapDispatcher implements DispatchHandler {
     }
 
 
+    /**
+     *
+     * @param request The request to be examined/processed.
+     * @param response The HttpServletResponse to which to write the response.
+     * @param sendResponse If true the response will be transmittted. If false then
+     * @return True if the rerquest is a DAP request. False if the request is not a DAP
+     * request, or if no DAP request handler can be located that can service the request.
+     * @throws Exception When the bad things happen.
+     */
     public boolean requestDispatch(HttpServletRequest request,
                                    HttpServletResponse response,
                                    boolean sendResponse)
@@ -507,6 +516,9 @@ public class BesDapDispatcher implements DispatchHandler {
         String relativeUrl = ReqInfo.getLocalUrl(request);
         // String dataSource = getBesApi().getBesDataSourceID(relativeUrl, false);
 
+        // This critical check keeps the BesDapDispatcher from
+        // claiming catalog/inventory requests as ones that it can
+        // handle
         _log.debug("The client requested this resource: {}", relativeUrl);
         if(relativeUrl.endsWith("contents.html") ||
                 relativeUrl.endsWith("catalog.html") ||
@@ -514,27 +526,18 @@ public class BesDapDispatcher implements DispatchHandler {
                 relativeUrl.endsWith("/"))
             return false;
 
-
         for (HttpResponder r : _responders) {
             _log.debug("Checking responder: " + r.getClass().getSimpleName() + " (pathPrefix: " + r.getPathPrefix() + ")");
             if (r.matches(relativeUrl)) {
-
                 _log.info("The relative URL: " + relativeUrl + " matches " +
                         "the pattern: \"" + r.getRequestMatchRegexString() + "\"");
-
                 if (sendResponse){
-
                     r.respondToHttpGetRequest(request, response);
-
                 }
-
                 return true;
             }
         }
-
-
-        return false;
-
+        return false; // No suitable DAP responder was found.
     }
 
 
