@@ -211,7 +211,13 @@ public class PEPFilter implements Filter {
         if(userId == null){
             userId = "";
         }
-        String resourceId   = request.getRequestURI();
+        // HttpServletRequest.getRequestURI() returns the raw URL as submitted by the
+        // requesting client.
+        // HttpServletRequest.getPathInfo() returns the processed path where URI path
+        // components like "/../" have been resolved in the returned path expression.
+        // We use HttpServletRequest.getPathInfo() so that we are correctly evaluating
+        // the access to the processed path.
+        String resourceId   = request.getPathInfo();
         String queryString  = request.getQueryString();
         if(queryString == null){
             queryString = "";
